@@ -4,6 +4,7 @@ import DocumentEditorModal from './DocumentEditorModal';
 import DocumentItemsEditor from './DocumentItemsEditor';
 import PackingListDocument from './PackingListDocument';
 import BuyerPackingListDocument from './BuyerPackingListDocument';
+import AqaPackingListDocument from './AqaPackingListDocument';
 import { getPackingMeta, getPackingTotals } from '../utils/packingList';
 
 const FIELDS = [
@@ -93,7 +94,9 @@ export default function PackingListModal(props) {
   const PreviewForFormat = (previewProps) =>
     format === 'buyer'
       ? <BuyerPackingListDocument {...previewProps} />
-      : <PackingListDocument {...previewProps} />;
+      : format === 'aqa'
+        ? <AqaPackingListDocument {...previewProps} />
+        : <PackingListDocument {...previewProps} />;
 
   return (
     <DocumentEditorModal
@@ -106,17 +109,20 @@ export default function PackingListModal(props) {
       Preview={PreviewForFormat}
       pdfEndpoint="/export/pdf/packing-list"
       docxEndpoint="/export/docx/packing-list"
-      pdfQuery={format === 'buyer' ? 'format=buyer' : 'format=form'}
+      pdfQuery={format === 'buyer' ? 'format=buyer' : format === 'aqa' ? 'format=aqa' : 'format=form'}
       format={format}
       onFormatChange={setFormat}
       formatOptions={[
         { value: 'form', label: 'Our Format', hint: 'Butt Collection factory packing list' },
-        { value: 'buyer', label: 'Buyer Format', hint: 'AQA style packing / weight list (30 pcs carton mix)' }
+        { value: 'buyer', label: 'Buyer Format', hint: 'AQA style packing / weight list (30 pcs carton mix)' },
+        { value: 'aqa', label: 'AQA Export Format', hint: 'Excel-style carton table — colour/size ratio, weights, CBM' }
       ]}
       formatHint={
         format === 'buyer'
           ? 'Buyer format: AQA pattern — letterhead, order/customer/date strip, phir har carton mix (30 pcs) ka colour + size table. Word export sirf Our Format mein milta hai.'
-          : 'Our format: factory packing list colour/size breakdown ke saath. Buyer ki apni packing/weight list chahiye to Buyer Format chunein.'
+          : format === 'aqa'
+            ? 'AQA Export format: bilkul Excel jaisa packing list — exporter/importer, style + composition, CARTON # / COLOR-RATIO / sizes, net-gross weight, carton L×W×H aur volume CBM. Word export sirf Our Format mein milta hai.'
+            : 'Our format: factory packing list colour/size breakdown ke saath. Buyer ki apni packing/weight list chahiye to Buyer Format chunein.'
       }
       summaryText={`${totals.totalCartons.toLocaleString()} cartons • ${totals.totalPieces.toLocaleString()} pcs • ${totals.groups.length} style group(s)`}
       helpText={

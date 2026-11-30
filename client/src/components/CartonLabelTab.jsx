@@ -119,6 +119,7 @@ export default function CartonLabelTab({ labels, saveLabel }) {
       styleSuffix: 'SET',
       masterLabel: 'MASTER',
       masterValue: '',
+      ctnGuide: 'line',
       cartonNo: '',
       setsPerCarton: 30,
       totalSets: 30,
@@ -175,6 +176,12 @@ export default function CartonLabelTab({ labels, saveLabel }) {
   const masterValueText = String(selectedLabel.masterValue ?? '').trim();
   const hasMaster = Boolean(masterValueText);
   const masterText = masterLabelText ? `${masterLabelText}: ${masterValueText}` : masterValueText;
+
+  // CTN # box ke andar marker guide line (default ON). Is line par marker se
+  // "1 - 39", "2 - 39" seedha likha ja sakta hai. 'none' karne par box blank.
+  const ctnGuide = selectedLabel.ctnGuide === undefined || selectedLabel.ctnGuide === null
+    ? 'line'
+    : String(selectedLabel.ctnGuide).toLowerCase();
 
   // Live preview bhi PDF jaisi A4 height bharti hai (same proportions),
   // taake website par wohi dikhe jo print/PDF mein aata hai.
@@ -343,9 +350,47 @@ export default function CartonLabelTab({ labels, saveLabel }) {
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold text-slate-900 text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white"
               />
               <span className="mt-1 block text-[10px] font-semibold text-slate-500">
-                CTN # box label par hamesha khali rehta hai — wahan stamp/handwriting hoti hai.
+                CTN # box label par khali rehta hai — wahan marker/stamp se number likha jata hai.
               </span>
             </div>
+          </div>
+
+          {/* CTN # marker guide — line ho to marker se "1 - 39" seedha likhein */}
+          <div className="p-3 bg-sky-50 border border-sky-200 rounded-xl space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-bold text-sky-900 text-xs">CTN # Box — Marker Line</label>
+              <span className="text-[10px] font-semibold text-sky-700 text-right leading-tight">
+                {ctnGuide === 'none' ? 'Box bilkul khali' : 'Line par marker se number likhein'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedLabel({ ...selectedLabel, ctnGuide: 'line' })}
+                className={`py-2 rounded-lg font-bold text-[11px] border-2 transition ${
+                  ctnGuide !== 'none'
+                    ? 'bg-sky-600 border-sky-600 text-white shadow-sm'
+                    : 'bg-white border-sky-200 text-sky-800 hover:border-sky-400'
+                }`}
+              >
+                Marker line (recommended)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedLabel({ ...selectedLabel, ctnGuide: 'none' })}
+                className={`py-2 rounded-lg font-bold text-[11px] border-2 transition ${
+                  ctnGuide === 'none'
+                    ? 'bg-sky-600 border-sky-600 text-white shadow-sm'
+                    : 'bg-white border-sky-200 text-sky-800 hover:border-sky-400'
+                }`}
+              >
+                Blank box
+              </button>
+            </div>
+            <p className="text-[10px] font-semibold text-sky-800 leading-snug">
+              Line ki wajah se marker se seedha <b>"1 - 39"</b>, <b>"2 - 39"</b> likhna asaan hota hai —
+              line hath ko guide karti hai aur number seedha rehta hai. Label save karne par yeh setting bhi save hoti hai.
+            </p>
           </div>
 
           {/* Master (optional) — ek pack/shopper mein kitne pcs, value likhein to label par box aata hai */}
@@ -566,18 +611,18 @@ export default function CartonLabelTab({ labels, saveLabel }) {
                 <div className="shrink-0" style={{ height: `${pvGapPct}%` }} />
 
                 {/* Bottom Section: TOTAL / MASTER / CTN # (page ke bottom tak)
-                    Widths PDF jaisi: TOTAL 32%, MASTER 24.4%, CTN # baqi (zyada). */}
-                <div className="flex shrink-0" style={{ height: `${pvBoxPct}%`, columnGap: '3.1%' }}>
+                    Widths PDF jaisi: TOTAL 27.1%, MASTER 19.1%, CTN # baqi (sab se zyada). */}
+                <div className="flex shrink-0" style={{ height: `${pvBoxPct}%`, columnGap: '2.7%' }}>
 
                   {/* Left Box: TOTAL */}
                   <div
-                    style={{ width: hasMaster ? '32%' : '39.1%' }}
+                    style={{ width: hasMaster ? '27.1%' : '35.6%' }}
                     className="border-[2.5px] border-black text-center flex flex-col justify-center items-center overflow-hidden"
                   >
                     <span className="text-sm font-black tracking-wider text-black uppercase block">
                       TOTAL
                     </span>
-                    <span className="text-2xl font-black text-black tracking-tight mt-1 block">
+                    <span className="text-xl font-black text-black tracking-tight mt-1 block">
                       {setsText(selectedLabel.setsPerCarton || 30)}
                     </span>
                   </div>
@@ -585,24 +630,30 @@ export default function CartonLabelTab({ labels, saveLabel }) {
                   {/* Master Box: sirf tab jab master value likhi ho */}
                   {hasMaster && (
                     <div
-                      style={{ width: '24.4%' }}
+                      style={{ width: '19.1%' }}
                       className="border-[2.5px] border-black text-center flex flex-col justify-center items-center overflow-hidden"
                     >
                       <span className="text-[10px] font-black tracking-wider text-black uppercase block leading-tight">
                         {masterLabelText || 'MASTER'}
                       </span>
-                      <span className="text-xl font-black text-black tracking-tight mt-1 block break-words">
+                      <span className="text-lg font-black text-black tracking-tight mt-1 block break-words">
                         {masterValueText}
                       </span>
                     </div>
                   )}
 
-                  {/* Right Box: CTN # — hamesha khali (hand stamping ke liye) */}
+                  {/* Right Box: CTN # — blank, optional marker line */}
                   <div className="flex-1 border-[2.5px] border-black flex flex-col overflow-hidden">
-                    <div className="border-b-[2px] border-black py-1.5 text-center font-black text-sm shrink-0">
+                    <div className="border-b-[2px] border-black py-2 text-center font-black text-base shrink-0">
                       CTN #
                     </div>
-                    <div className="flex-1" />
+                    {ctnGuide === 'none' ? (
+                      <div className="flex-1" />
+                    ) : (
+                      <div className="flex-1 flex items-center px-3">
+                        <div className="h-[2.5px] w-full bg-black" />
+                      </div>
+                    )}
                   </div>
 
                 </div>
@@ -634,7 +685,13 @@ export default function CartonLabelTab({ labels, saveLabel }) {
                   </div>
                   <div className="border-2 border-black w-28 text-center">
                     <div className="bg-black text-white text-[11px] font-black py-0.5">CTN #</div>
-                    <div className="h-10" />
+                    {ctnGuide === 'none' ? (
+                      <div className="h-10" />
+                    ) : (
+                      <div className="h-10 flex items-center px-2">
+                        <div className="h-[2px] w-full bg-black" />
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -685,7 +742,7 @@ export default function CartonLabelTab({ labels, saveLabel }) {
             <div className="bg-white text-black p-8 rounded-3xl shadow-2xl max-w-md w-full font-sans select-none border-[3px] border-black relative">
               <div className="flex items-baseline justify-between border-b-2 border-black pb-2 mb-4">
                 <h1 className="text-2xl font-black uppercase">{selectedLabel.buyer || 'SP IMPORTS'}</h1>
-                <div className="text-xs font-bold">CTN #  __________</div>
+                <div className="text-xs font-bold">{ctnGuide === 'none' ? 'CTN #' : 'CTN #  __________'}</div>
               </div>
 
               <div className="mb-4">
@@ -737,7 +794,7 @@ export default function CartonLabelTab({ labels, saveLabel }) {
             <div className="bg-white text-black p-6 rounded-none shadow-2xl max-w-md w-full font-sans select-none border-[4px] border-black relative">
               {/* CTN # at Top */}
               <div className="border-2 border-black p-3 mb-3 font-black text-xl">
-                CTN #  ___________________
+                {ctnGuide === 'none' ? 'CTN #' : 'CTN #  ___________________'}
               </div>
 
               {/* Dual Middle Box */}

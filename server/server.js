@@ -29,6 +29,7 @@ const {
 } = require('./services/docxService');
 const {
   generateBuyerPackingListPdf,
+  generateAqaPackingListPdf,
   generateBuyerInvoicePdf,
   generateBankInvoicePdf
 } = require('./services/buyerDocsPdf');
@@ -896,9 +897,15 @@ app.get('/api/export/pdf/packing-list/:id', async (req, res) => {
     const format = String(req.query.format || 'form').toLowerCase();
     const buffer = format === 'buyer'
       ? await generateBuyerPackingListPdf(order, company)
-      : await generatePackingListPdfBuffer(order, company);
+      : format === 'aqa'
+        ? await generateAqaPackingListPdf(order, company)
+        : await generatePackingListPdfBuffer(order, company);
     const listNo = formatPackingListNumber(order).replace(/\s+/g, '_');
-    const formatSuffix = format === 'buyer' ? '_Buyer_Format' : '';
+    const formatSuffix = format === 'buyer'
+      ? '_Buyer_Format'
+      : format === 'aqa'
+        ? '_AQA_Format'
+        : '';
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(

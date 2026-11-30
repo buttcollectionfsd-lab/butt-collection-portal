@@ -218,6 +218,11 @@ function generateCartonLabelPdfBuffer(label, company, templateId = 'screenshot_b
       const hasMaster = Boolean(masterValueText);
       const masterText = masterLabelText ? `${masterLabelText}: ${masterValueText}` : masterValueText;
 
+      // CTN # box marker guide (default ON): line par "1 - 39" likha jata hai.
+      const ctnGuideMode = label.ctnGuide === undefined || label.ctnGuide === null
+        ? 'line'
+        : String(label.ctnGuide).toLowerCase();
+
       // Colour names (CHARCOAL, LIGHT GREY...) cell se bahar na niklen:
       // text ko cell ki width mein fit hone tak chhota karte hain, wrap nahi hota.
       const fitColorSize = (text, maxWidth, startSize, minSize = 9) => {
@@ -349,27 +354,27 @@ function generateCartonLabelPdfBuffer(label, company, templateId = 'screenshot_b
           bottomH = 320;
         }
         const bottomCenterY = bottomY + bottomH / 2;
-        const gap = 14;
-        // TOTAL aur MASTER thore kam, CTN # ko zyada jagah.
-        const leftBoxW = hasMaster ? 144 : 176;
-        const masterBoxW = 110;
+        const gap = 12;
+        // TOTAL aur MASTER aur bhi kam — CTN # box ko sab se zyada width.
+        const leftBoxW = hasMaster ? 122 : 160;
+        const masterBoxW = 86;
         const masterBoxX = tableX + leftBoxW + gap;
         const rightBoxX = tableX + leftBoxW + gap + (hasMaster ? masterBoxW + gap : 0);
         const rightBoxW = tableX + tableW - rightBoxX;
 
         // Left Box: TOTAL / XX SETS
         doc.rect(tableX, bottomY, leftBoxW, bottomH).lineWidth(2.5).strokeColor('#000000').stroke();
-        doc.fillColor('#000000').fontSize(16).font('Helvetica-Bold')
+        doc.fillColor('#000000').fontSize(15).font('Helvetica-Bold')
           .text('TOTAL', tableX, bottomCenterY - 38, { width: leftBoxW, align: 'center' });
-        doc.fontSize(hasMaster ? 24 : 30).font('Helvetica-Bold')
+        doc.fontSize(hasMaster ? 20 : 28).font('Helvetica-Bold')
           .text(setsText(totalSetsNum), tableX, bottomCenterY + 2, { width: leftBoxW, align: 'center', height: 40 });
 
         // Middle Box: MASTER (optional)
         if (hasMaster) {
           doc.rect(masterBoxX, bottomY, masterBoxW, bottomH).lineWidth(2.5).strokeColor('#000000').stroke();
-          doc.fillColor('#000000').fontSize(13).font('Helvetica-Bold')
+          doc.fillColor('#000000').fontSize(12).font('Helvetica-Bold')
             .text(masterLabelText || 'MASTER', masterBoxX, bottomCenterY - 38, { width: masterBoxW, align: 'center', height: 20, ellipsis: true });
-          doc.fontSize(24).font('Helvetica-Bold')
+          doc.fontSize(20).font('Helvetica-Bold')
             .text(masterValueText, masterBoxX, bottomCenterY + 2, { width: masterBoxW, align: 'center', height: 40, ellipsis: true });
         }
 
@@ -377,11 +382,19 @@ function generateCartonLabelPdfBuffer(label, company, templateId = 'screenshot_b
         doc.rect(rightBoxX, bottomY, rightBoxW, bottomH).lineWidth(2.5).strokeColor('#000000').stroke();
         
         // Header partition inside right box
-        doc.rect(rightBoxX, bottomY, rightBoxW, 35).lineWidth(2).strokeColor('#000000').stroke();
-        doc.fillColor('#000000').fontSize(16).font('Helvetica-Bold')
-          .text('CTN #', rightBoxX, bottomY + 10, { width: rightBoxW, align: 'center' });
+        doc.rect(rightBoxX, bottomY, rightBoxW, 38).lineWidth(2).strokeColor('#000000').stroke();
+        doc.fillColor('#000000').fontSize(20).font('Helvetica-Bold')
+          .text('CTN #', rightBoxX, bottomY + 9, { width: rightBoxW, align: 'center' });
 
-        // Lower area inside right box is always blank for writing / stamping
+        // Lower area is blank for writing / stamping. Optional marker guide
+        // line (default ON) so "1 - 39", "2 - 39" seedhi line par likha jaye.
+        const ctnGuide = ctnGuideMode;
+        if (ctnGuide !== 'none') {
+          const guideY = bottomY + 38 + (bottomH - 38) * 0.55;
+          doc.moveTo(rightBoxX + 18, guideY)
+            .lineTo(rightBoxX + rightBoxW - 18, guideY)
+            .lineWidth(2.5).strokeColor('#000000').stroke();
+        }
       }
 
       // -------------------------------------------------------------
@@ -406,6 +419,10 @@ function generateCartonLabelPdfBuffer(label, company, templateId = 'screenshot_b
         doc.rect(360, 120, 165, 24).fill('#000000');
         doc.fillColor('#FFFFFF').fontSize(12).font('Helvetica-Bold')
           .text('CTN #', 360, 126, { width: 165, align: 'center' });
+        const classicCtnGuide = ctnGuideMode;
+        if (classicCtnGuide !== 'none') {
+          doc.moveTo(374, 178).lineTo(511, 178).lineWidth(2).strokeColor('#000000').stroke();
+        }
 
         // Sizing Table
         const tableX = 70;
@@ -475,7 +492,7 @@ function generateCartonLabelPdfBuffer(label, company, templateId = 'screenshot_b
 
         // Header: SP IMPORTS & CTN #
         doc.fillColor('#000000').fontSize(26).font('Helvetica-Bold').text(label.buyer || 'SP IMPORTS', 75, 75);
-        doc.fontSize(14).font('Helvetica-Bold').text('CTN #  __________', 355, 82);
+        doc.fontSize(14).font('Helvetica-Bold').text(ctnGuideMode === 'none' ? 'CTN #' : 'CTN #  __________', 355, 82);
         doc.lineWidth(1).moveTo(75, 110).lineTo(520, 110).stroke();
 
         // Style Title
@@ -536,7 +553,8 @@ function generateCartonLabelPdfBuffer(label, company, templateId = 'screenshot_b
 
         // Top Box: CTN #
         doc.rect(60, 60, 475, 80).lineWidth(2).stroke();
-        doc.fillColor('#000000').fontSize(26).font('Helvetica-Bold').text('CTN #  ________________________', 80, 85);
+        doc.fillColor('#000000').fontSize(26).font('Helvetica-Bold')
+          .text(ctnGuideMode === 'none' ? 'CTN #' : 'CTN #  ________________________', 80, 85);
 
         // Second Row: Left Box (Buyer & Style) + Right Box (Sets count)
         const midY = 155;

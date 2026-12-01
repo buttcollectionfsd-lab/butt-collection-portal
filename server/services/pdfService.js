@@ -172,6 +172,167 @@ function generateOrderPdfBuffer(order, company) {
 }
 
 /**
+ * Simple Order Sheet template.
+ * Intentionally has no branded header, document title, generated date or
+ * size/ratio matrix. It starts directly with the order details and keeps the
+ * original item, payment summary, notes and signature blocks.
+ */
+function generateSimpleOrderPdfBuffer(order, company) {
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({ margin: 40, size: 'A4' });
+      const buffers = [];
+
+      doc.on('data', chunk => buffers.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(buffers)));
+      doc.on('error', reject);
+
+      const items = Array.isArray(order.items) ? order.items : [];
+      const fitBoldSize = (text, maxWidth, startSize = 8.5, minSize = 6.5) => {
+        let size = startSize;
+        doc.font('Helvetica-Bold').fontSize(size);
+        while (size > minSize && doc.widthOfString(String(text ?? '')) > maxWidth) {
+          size -= 0.5;
+          doc.fontSize(size);
+        }
+        return size;
+      };
+
+      // Order details start at the top of the page: no header block.
+      let y = 40;
+      doc.rect(40, y, 515, 75).strokeColor('#CBD5E1').lineWidth(1).stroke();
+
+      doc.fillColor('#1E293B').fontSize(10).font('Helvetica-Bold');
+      doc.text('Order #:', 50, y + 10);
+      doc.text('Customer / Buyer:', 50, y + 25);
+      doc.text('Order Date:', 50, y + 40);
+      doc.text('Deadline:', 50, y + 55);
+
+      doc.font('Helvetica');
+      doc.text(order.orderNumber || '-', 150, y + 10, { width: 155, lineBreak: false, ellipsis: true });
+      doc.text(order.customer || '-', 150, y + 25, { width: 155, lineBreak: false, ellipsis: true });
+      doc.text(order.orderDate || 'N/A', 150, y + 40, { width: 155, lineBreak: false, ellipsis: true });
+      doc.text(order.deadline || 'N/A', 150, y + 55, { width: 155, lineBreak: false, ellipsis: true });
+
+      doc.font('Helvetica-Bold');
+      doc.text('Manufacturer:', 320, y + 10);
+      doc.text('Dispatch City:', 320, y + 25);
+      doc.text('Status:', 320, y + 40);
+      doc.text('Shipped On:', 320, y + 55);
+
+      doc.font('Helvetica');
+      doc.text(order.manufacturer || 'Butt Collection', 410, y + 10, { width: 135, lineBreak: false, ellipsis: true });
+      doc.text(order.dispatchCity || 'Faisalabad', 410, y + 25, { width: 135, lineBreak: false, ellipsis: true });
+
+      const statusColor = order.status === 'Shipped' ? '#16A34A' : '#D97706';
+      doc.fillColor(statusColor).font('Helvetica-Bold').text(String(order.status || '-').toUpperCase(), 410, y + 40, {
+        width: 135,
+        lineBreak: false,
+        ellipsis: true
+      });
+      doc.fillColor('#1E293B').font('Helvetica').text(order.shippedOn || '-', 410, y + 55, {
+        width: 135,
+        lineBreak: false,
+        ellipsis: true
+      });
+
+      const drawItemsHeader = headerY => {
+        doc.rect(40, headerY, 515, 24).fill('#2563EB');
+        doc.fillColor('#FFFFFF').fontSize(8.5).font('Helvetica-Bold');
+        doc.text('STYLE / DESCRIPTION', 48, headerY + 7, { width: 145 });
+        doc.text('GSM', 198, headerY + 7, { width: 35, align: 'center' });
+        doc.text('COLOR', 238, headerY + 7, { width: 85 });
+        doc.text('CARTONS', 328, headerY + 7, { width: 45, align: 'right' });
+        doc.text('QTY (PCS)', 378, headerY + 7, { width: 45, align: 'right' });
+        doc.text('RATE (£)', 428, headerY + 7, { width: 55, align: 'right' });
+        doc.text('AMOUNT (£)', 488, headerY + 7, { width: 60, align: 'right' });
+      };
+
+      y = 130;
+      drawItemsHeader(y);
+      y += 24;
+
+      let totalQty = 0;
+      let totalAmount = 0;
+      if (!items.length) {
+        doc.rect(40, y, 515, 22).strokeColor('#E2E8F0').lineWidth(0.5).stroke();
+        doc.fillColor('#64748B').fontSize(8.5).font('Helvetica').text('No items recorded', 48, y + 6);
+        y += 22;
+      }
+
+      items.forEach((item, index) => {
+        if (y + 22 > 760) {
+          doc.addPage();
+          y = 40;
+          drawItemsHeader(y);
+          y += 24;
+        }
+
+        if (index % 2 === 0) doc.rect(40, y, 515, 22).fill('#F8FAFC');
+        doc.rect(40, y, 515, 22).strokeColor('#E2E8F0').lineWidth(0.5).stroke();
+
+        doc.fillColor('#0F172A');
+        fitBoldSize(item.style, 145);
+        doc.text(item.style || '-', 48, y + 6, { width: 145, lineBreak: false, ellipsis: true });
+        doc.font('Helvetica').fontSize(8.5);
+        doc.text(item.gsm || '-', 198, y + 6, { width: 35, align: 'center', lineBreak: false, ellipsis: true });
+        doc.text(item.color || 'Assorted', 238, y + 6, { width: 85, lineBreak: false, ellipsis: true });
+        doc.text(String(item.cartons || '-'), 328, y + 6, { width: 45, align: 'right', lineBreak: false, ellipsis: true });
+        doc.text(Number(item.qty || 0).toLocaleString(), 378, y + 6, { width: 45, align: 'right', lineBreak: false, ellipsis: true });
+        doc.text(`£${Number(item.rate || 0).toFixed(2)}`, 428, y + 6, { width: 55, align: 'right', lineBreak: false, ellipsis: true });
+        doc.text(`£${Number(item.amount || 0).toFixed(2)}`, 488, y + 6, { width: 60, align: 'right', lineBreak: false, ellipsis: true });
+
+        totalQty += Number(item.qty || 0);
+        totalAmount += Number(item.amount || 0);
+        y += 22;
+      });
+
+      if (y + 24 > 760) {
+        doc.addPage();
+        y = 40;
+      }
+      doc.rect(40, y, 515, 24).fill('#E2E8F0');
+      doc.fillColor('#0F172A').fontSize(9).font('Helvetica-Bold');
+      doc.text('TOTAL PIECES & ORDER VALUE:', 48, y + 7);
+      doc.text(totalQty.toLocaleString(), 378, y + 7, { width: 45, align: 'right' });
+      doc.text(`£${totalAmount.toFixed(2)}`, 488, y + 7, { width: 60, align: 'right' });
+
+      y += 40;
+      if (y + 60 > 760) {
+        doc.addPage();
+        y = 40;
+      }
+      doc.rect(40, y, 515, 60).fill('#F1F5F9');
+      doc.rect(40, y, 515, 60).strokeColor('#94A3B8').lineWidth(1).stroke();
+
+      doc.fillColor('#0F172A').fontSize(10).font('Helvetica-Bold');
+      doc.text(`Total Order Value:  £${Number(order.totalAmount ?? totalAmount).toFixed(2)}`, 55, y + 12);
+      doc.text(`Received:  £${Number(order.amountReceived || 0).toFixed(2)}`, 55, y + 26);
+      doc.fillColor('#DC2626').text(`Balance Due:  £${Number(order.balance ?? (totalAmount - (order.amountReceived || 0))).toFixed(2)}`, 55, y + 40);
+
+      doc.fillColor('#475569').fontSize(8.5).font('Helvetica');
+      doc.text(`Notes: ${order.notes || 'None'}`, 300, y + 12, { width: 240, height: 40 });
+
+      y += 80;
+      if (y + 55 > 760) {
+        doc.addPage();
+        y = 40;
+      }
+      doc.strokeColor('#CBD5E1').lineWidth(1);
+      doc.moveTo(60, y + 20).lineTo(200, y + 20).stroke();
+      doc.moveTo(350, y + 20).lineTo(490, y + 20).stroke();
+      doc.fillColor('#64748B').fontSize(9).font('Helvetica');
+      doc.text(order.footerLeft ?? 'Prepared by Merchandiser', 60, y + 25, { width: 140, align: 'center' });
+      doc.text(order.footerRight ?? 'Authorized Signature / Factory', 350, y + 25, { width: 140, align: 'center' });
+
+      doc.end();
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+/**
  * Multi-Template Carton Label PDF Generator
  * Exactly reproduces the user's uploaded screenshot as default!
  */
@@ -1302,7 +1463,7 @@ function generatePackingListPdfBuffer(order, company) {
         .text(`Notes: ${data.notes}`, 40, notesY, { width: 515 });
 
       // Signatures
-      let sigY = notesY + 55;
+      let sigY = notesY + 40;
       if (sigY > 760) {
         doc.addPage();
         drawHeader();
@@ -1728,6 +1889,7 @@ function generateBankDetailsPdfBuffer(company, options = {}) {
 
 module.exports = {
   generateOrderPdfBuffer,
+  generateSimpleOrderPdfBuffer,
   generateCartonLabelPdfBuffer,
   generateGatePassPdfBuffer,
   generateGatePassFormPdfBuffer,

@@ -59,7 +59,7 @@ export default function AqaPackingListDocument({ order, company }) {
   const total = cols.reduce((sum, value) => sum + value, 0);
   const pct = (value) => `${(value / total) * 100}%`;
   const cellCls = 'border border-slate-900 align-middle text-center px-[1px]';
-
+ 
   const metaRows = [
     ['Date:', formatPackingDate(order?.packingDate || order?.invoiceDate || new Date())],
     ['Invoice #:', details.invoiceNo || '-'],

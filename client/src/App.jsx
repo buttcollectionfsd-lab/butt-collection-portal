@@ -679,6 +679,7 @@ export default function App() {
                 orders={orders}
                 labels={labels}
                 payments={payments}
+                standaloneDocs={standaloneDocs}
                 company={company}
                 openGatePass={handleOpenGatePass}
                 openPackingList={handleOpenPackingList}

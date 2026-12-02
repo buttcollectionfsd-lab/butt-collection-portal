@@ -4,6 +4,7 @@ import {
   Package,
   Receipt,
   FilePlus,
+  FileText,
   PlusCircle,
   ArrowRight,
   Loader2,
@@ -19,6 +20,8 @@ import { getGatePassMeta } from '../utils/gatePass';
 import { getPackingMeta } from '../utils/packingList';
 import { getInvoiceMeta } from '../utils/invoice';
 import PrintCenterModal from './PrintCenterModal';
+
+const API_BASE = 'http://localhost:5000/api';
 
 const money = (value) =>
   `£${Number(value || 0).toLocaleString('en-GB', { minimumFractionDigits: 2 })}`;
@@ -177,6 +180,33 @@ export default function OrderDocumentsTab({
         >
           <Printer className="w-4 h-4" />
           <span>Print Center Kholen</span>
+        </button>
+      </div>
+
+      {/* All orders + saved slips */}
+      <div className="bg-white border-2 border-blue-200 rounded-2xl shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start space-x-3">
+          <span className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+            <FileText className="w-5 h-5" />
+          </span>
+          <div>
+            <p className="text-sm font-extrabold text-slate-900">All Orders + Slips — One PDF</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {orders?.length || 0} orders ki complete details, payment/wasool slip references, bane hue order documents aur {standaloneDocs?.length || 0} alag saved documents — sab ek PDF mein.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => window.open(
+            `${API_BASE}/export/pdf/all-orders?upto=${todayIso()}&inline=1&_t=${Date.now()}`,
+            '_blank',
+            'noopener,noreferrer'
+          )}
+          className="flex items-center justify-center space-x-2 px-4 py-2.5 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-extrabold transition shadow-sm shrink-0"
+        >
+          <FileText className="w-4 h-4" />
+          <span>Create / Open Combined PDF</span>
         </button>
       </div>
 

@@ -14,18 +14,46 @@ import DocumentViewerModal from './DocumentViewerModal';
 
 const API_BASE = 'http://localhost:5000/api';
 
-export default function ExportsTab({ orders, labels, payments, company, openGatePass, openPackingList, openInvoice, openCreateDocuments }) {
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export default function ExportsTab({ orders, labels, payments, standaloneDocs = [], company, openGatePass, openPackingList, openInvoice, openCreateDocuments }) {
   const [selectedOrderId, setSelectedOrderId] = useState(orders?.[0]?.id || '');
   const [selectedLabelId, setSelectedLabelId] = useState(labels?.[0]?.id || '');
   const [labelTemplate, setLabelTemplate] = useState('screenshot_bold');
+  const [orderPdfTemplate, setOrderPdfTemplate] = useState('full');
   const [viewer, setViewer] = useState(null);
+  const [allOrdersUpto, setAllOrdersUpto] = useState(todayIso());
+  const [pdfOptions, setPdfOptions] = useState({
+    payments: true,
+    gatePass: true,
+    packingList: true,
+    invoice: true,
+    standalone: true
+  });
 
   const orderId = selectedOrderId || orders?.[0]?.id;
   const labelId = selectedLabelId || labels?.[0]?.id;
   const selectedOrder = (orders || []).find(o => o.id === orderId) || null;
+  const orderPdfUrl = `${API_BASE}/export/pdf/order/${orderId}${orderPdfTemplate === 'simple' ? '?template=simple' : ''}`;
   const viewerOrder = viewer?.orderId
     ? (orders || []).find(o => o.id === viewer.orderId)
     : null;
+
+  const allOrdersParams = () => {
+    const params = new URLSearchParams({ upto: allOrdersUpto });
+    Object.entries(pdfOptions).forEach(([key, value]) => params.set(key, value ? '1' : '0'));
+    return params.toString();
+  };
+
+  const openAllOrdersPdf = () => {
+    const params = new URLSearchParams(allOrdersParams());
+    params.set('inline', '1');
+    params.set('_t', String(Date.now()));
+    window.open(`${API_BASE}/export/pdf/all-orders?${params.toString()}`, '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <div className="space-y-6">
@@ -73,6 +101,74 @@ export default function ExportsTab({ orders, labels, payments, company, openGate
             <FilePlus className="w-4 h-4" />
             <span>Create / Open Documents</span>
           </button>
+        </div>
+      </div>
+
+      {/* All orders + slips combined PDF */}
+      <div className="bg-white p-5 rounded-2xl border-2 border-blue-200 shadow-sm">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="max-w-2xl">
+            <h3 className="text-base font-bold text-slate-900 flex items-center space-x-2">
+              <FileText className="w-4 h-4 text-blue-700" />
+              <span>All Orders + Slips — One PDF</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              {orders?.length || 0} orders, {payments?.length || 0} payment/wasool slip entries aur {standaloneDocs?.length || 0} alag saved documents.
+              Har order ki complete details ke sath sirf bane hue Gate Pass / Packing List / Invoice is PDF mein shamil honge.
+            </p>
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2">
+              Payment slip ka saved Slip / Reference ID print hoga. Portal mein bank slip image attach nahi hoti.
+            </p>
+          </div>
+          <div className="shrink-0 w-full xl:w-auto">
+            <label className="text-[11px] font-bold text-slate-700 block mb-1">Is date tak (default: aaj)</label>
+            <input
+              type="date"
+              value={allOrdersUpto}
+              onChange={e => setAllOrdersUpto(e.target.value)}
+              className="w-full xl:w-auto p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mt-4">
+          {[
+            ['payments', 'Payment / Wasool slips'],
+            ['gatePass', 'Gate Pass'],
+            ['packingList', 'Packing List'],
+            ['invoice', 'Commercial Invoice'],
+            ['standalone', 'Alag saved documents']
+          ].map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={pdfOptions[key]}
+                onChange={e => setPdfOptions(prev => ({ ...prev, [key]: e.target.checked }))}
+                className="accent-blue-600"
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2 mt-4">
+          <button
+            type="button"
+            onClick={openAllOrdersPdf}
+            disabled={!allOrdersUpto}
+            className="flex items-center justify-center space-x-2 bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold transition shadow-sm"
+          >
+            <Eye className="w-4 h-4" />
+            <span>Create / Open All Orders PDF</span>
+          </button>
+          <a
+            href={`${API_BASE}/export/pdf/all-orders?${allOrdersParams()}&_t=${Date.now()}`}
+            download
+            className="flex items-center justify-center space-x-2 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold transition shadow-sm"
+          >
+            <Download className="w-4 h-4" />
+            <span>Download PDF</span>
+          </a>
         </div>
       </div>
 
@@ -207,6 +303,18 @@ export default function ExportsTab({ orders, labels, payments, company, openGate
                   <option value="top_ctn">Top CTN Master (Design 4)</option>
                 </select>
               </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">Select Order Sheet Template:</label>
+                <select
+                  value={orderPdfTemplate}
+                  onChange={e => setOrderPdfTemplate(e.target.value)}
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium"
+                >
+                  <option value="full">Full — Header + Size Breakdown</option>
+                  <option value="simple">Simple — No Header / No Size Breakdown</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -231,7 +339,8 @@ export default function ExportsTab({ orders, labels, payments, company, openGate
               onClick={() => setViewer({
                 initialTab: 'pdf',
                 orderId,
-                title: 'Order Sheet PDF'
+                title: orderPdfTemplate === 'simple' ? 'Simple Order Sheet PDF' : 'Order Sheet PDF',
+                pdfUrl: orderPdfUrl
               })}
               className="flex items-center justify-center space-x-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 py-2 rounded-xl font-bold text-xs transition disabled:opacity-50"
             >
@@ -249,12 +358,12 @@ export default function ExportsTab({ orders, labels, payments, company, openGate
             </a>
 
             <a
-              href={`${API_BASE}/export/pdf/order/${orderId}`}
+              href={orderPdfUrl}
               download
               className="flex items-center justify-center space-x-1.5 bg-slate-800 hover:bg-slate-900 text-white py-2 rounded-xl font-bold text-xs transition"
             >
               <FileText className="w-4 h-4" />
-              <span>Order PDF</span>
+              <span>{orderPdfTemplate === 'simple' ? 'Simple Order PDF' : 'Order PDF'}</span>
             </a>
           </div>
 

@@ -4,6 +4,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  FileMinus,
   FileSpreadsheet,
   Eye
 } from 'lucide-react';
@@ -30,7 +31,15 @@ export default function DocumentViewerModal({
   onClose
 }) {
   const basePdfUrl = pdfUrl || (order ? `${API_BASE}/export/pdf/order/${order.id}` : '');
+  const fullPdfUrl = order ? `${API_BASE}/export/pdf/order/${order.id}` : basePdfUrl;
   const inlinePdfUrl = withInline(basePdfUrl);
+  const simplePdfUrl = fullPdfUrl
+    ? (() => {
+        const url = new URL(fullPdfUrl, window.location.origin);
+        url.searchParams.set('template', 'simple');
+        return url.toString();
+      })()
+    : '';
   const excelDownloadUrl = `${API_BASE}/export/excel`;
   const docxDownloadUrl = order ? `${API_BASE}/export/docx/order/${order.id}` : '';
 
@@ -120,14 +129,24 @@ export default function DocumentViewerModal({
 
             {activeTab === 'work-order' && order && (
               <>
-                {basePdfUrl && (
+                {fullPdfUrl && (
                   <a
-                    href={basePdfUrl}
+                    href={fullPdfUrl}
                     download
                     className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>PDF</span>
+                    <span>Full PDF</span>
+                  </a>
+                )}
+                {simplePdfUrl && (
+                  <a
+                    href={simplePdfUrl}
+                    download
+                    className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold transition"
+                  >
+                    <FileMinus className="w-3.5 h-3.5" />
+                    <span>Simple PDF</span>
                   </a>
                 )}
                 <a

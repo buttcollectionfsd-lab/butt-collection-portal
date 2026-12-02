@@ -16,6 +16,7 @@ const CartonLabelSchema = new mongoose.Schema({
   styleSuffix: { type: String, default: 'SET' },
   masterLabel: { type: String, default: 'MASTER' },
   masterValue: { type: String, default: '' },
+  ctnGuide: { type: String, default: 'line' },
   description: { type: String, default: 'PREMIUM GARMENT SET' },
   cartonNo: { type: String, default: '1 OF 4' },
   totalCartons: { type: Number, default: 4 },

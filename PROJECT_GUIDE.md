@@ -274,7 +274,7 @@ Base: `http://localhost:5000/api`
 | GET | `/export/pdf/order/:id` | Work order PDF |
 | GET | `/export/pdf/label/:id?template=` | Carton label PDF (4 templates) |
 | GET | `/export/pdf/gate-pass/:id` | Dispatch gate pass PDF (`?inline=1` iframe; `?layout=form` portrait form, `?layout=landscape-2up` A4 landscape with 2 copies) |
-| GET | `/export/pdf/packing-list/:id?format=form\|buyer` | Packing list PDF (`?inline=1` for iframe; `format=buyer` AQA-style packing/weight list) |
+| GET | `/export/pdf/packing-list/:id?format=form\|buyer\|aqa` | Packing list PDF (`?inline=1` for iframe; `format=buyer` AQA block style; `format=aqa` AQA Excel-style carton table) |
 | GET | `/export/pdf/invoice/:id?format=form\|buyer\|bank` | Commercial invoice PDF (`?inline=1` for iframe; `format=buyer` MG-style buyer invoice, `format=bank` AQA-style bank invoice; our format `?layout=landscape-2up` A4 landscape with 2 copies) |
 | GET | `/export/docx/order/:id` | Work order Word document |
 | GET | `/export/docx/gate-pass/:id` | Gate pass Word document |
@@ -364,6 +364,8 @@ Orders store hi documents ka single source hai; standalone records `isStandalone
   **Style suffix editable:** `label.styleSuffix` (default `SET`) style title ke aage ka lafz control karta hai — `SUIT`, `PCS` ya khali (to title mein kuch nahi judta, exactly jo type kiya wohi chhapta hai). Wahi suffix TOTAL wording bhi badalta hai (`70 SETS` / `70 SUITS` / sirf `70`). Preview (CartonLabelTab) aur PDF dono same logic use karte hain.
 
   **Master line optional:** `label.masterLabel` (default `MASTER`) + `label.masterValue` (free text, e.g. `6 PCS`). Value khali = label par kuch nahi aata. `screenshot_bold` mein TOTAL aur CTN # ke beech teesra MASTER box banta hai; baaki 3 templates mein total ke neeche chhoti line.
+
+  **CTN # marker guide:** `label.ctnGuide` = `line` (default) ya `none`. `line` par CTN box ke andar seedhi horizontal line print hoti hai taake marker se `1 - 39`, `2 - 39` seedha likha jaye; `none` = bilkul khali box. Setting CartonLabelTab ke "CTN # Box — Marker Line" toggle se save hoti hai (screenshot_bold, classic_box, aur minimal/top_ctn ke inline line par bhi lagu). CTN box ab sab se wide element hai (TOTAL 122pt / MASTER 86pt / CTN 218pt with master; 12pt gaps).
 - `generateGatePassPdfBuffer(order, company)` — legacy blue-header gate pass (kept as fallback).
 - `generateGatePassFormPdfBuffer(order, company, { copies, blank })` — factory stationery form: company header + GATE PASS box (OUTWARD/RETURNABLE checkboxes, SR. NO.), underlined Party/Date/Through/Vehicle/Driver fields, 12-row SR · DESCRIPTION · BORA / CTN · QTY (PCS) · WEIGHT (KG/G) · REMARKS table with Total row (bora + pcs + weight totals; wazan unit `gatePassWeightUnit` = kg ya g — grams bina comma print hote hain) aur table ke neeche bold `Total Weight: 127050 g` line, dispatch reference strip, 3 signature lines. `copies: 1` → A4 portrait; `copies: 2` → A4 landscape sheet with two identical copies side by side + dashed cut guide. 12 se zyada items hon to har page 12 rows ke saath continuation sheet banti hai (2-up mein har sheet par do copies). `blank: true` → empty form for handwriting.
 - `generatePackingListPdfBuffer(order, company)` — 8-field meta, colour/size breakdown table, carton details (range, description, pcs/carton, cartons, pcs), weight & volume box (net/gross/CBM), notes, 2 signatures.
@@ -387,11 +389,12 @@ All order documents share the company address fallback (`server/utils/companyInf
 |---|---|---|
 | Packing List | Our Format | Butt Collection factory packing list (colour/size breakdown, carton details, weights) |
 | Packing List | Buyer Format | AQA style packing / weight list — letterhead, ORDER #/CUSTOMER/DATED/TOTAL CARTONS/TOTAL PCS strip, 30-pcs carton-mix blocks with black XS–XL size header, Pcs / Colour, Total Pcs / Carton, Total PCS, block TOTAL, footer carton/pcs/weight summary and carton-size note |
+| Packing List | AQA Export Format | Excel-style grid: exporter + Date/Invoice#/Contract#/PO#/Term of Delivery/Term of Payment, importer + Style#/Description/Composition, Marks & nos + Description of goods, one table per style (CARTON #, TOTAL CARTONS, COLOR/RATIO, XS–XL, TOTAL QTY-SETS, net/gross weights, carton L/W/H, volume CBM), style TOTAL rows, grand TOTAL, FOR <company> / EXPORT MANAGER signature. `format=aqa` |
 | Invoice | Our Format | Butt Collection commercial invoice (1 per page ya 2-up landscape) |
 | Invoice | Buyer Invoice | MG style buyer commercial invoice — rounded consignee/notify boxes, yellow bank + F.I highlight, shipping-marks table, statement on origin |
 | Invoice | Bank Invoice | AQA style bank commercial invoice — gradient letterhead, PO#/style#/CTN# grid, colour rows, say value, DCTS declaration, bank account box, export manager signature |
 
-PDF query `?format=form|buyer|bank` (packing list: `form|buyer`) — `format=buyer|bank` ignore karta hai `layout` ko; Word export sirf Our Format mein milta hai. Shared data shaping: `server/utils/exportFormats.js` (server) aur `client/src/utils/buyerFormats.js` (preview). PDF generators `server/services/buyerDocsPdf.js`; previews `BuyerPackingListDocument.jsx`, `BuyerInvoiceDocument.jsx`, `BankInvoiceDocument.jsx`.
+PDF query `?format=form|buyer|aqa|bank` (packing list: `form|buyer|aqa`) — `format=buyer|aqa|bank` ignore karta hai `layout` ko; Word export sirf Our Format mein milta hai. Shared data shaping: `server/utils/exportFormats.js` (server) aur `client/src/utils/buyerFormats.js` (preview; AQA ke liye `buildAqaTables`). PDF generators `server/services/buyerDocsPdf.js`; previews `BuyerPackingListDocument.jsx`, `AqaPackingListDocument.jsx`, `BuyerInvoiceDocument.jsx`, `BankInvoiceDocument.jsx`.
 
 **Derived numbers:** gate pass `GP-###`, packing list `PL-###`, invoice `INV-###`, where `###` comes from the order number digits. Inline PDFs use `Content-Disposition: inline`, downloads use `attachment`.
 

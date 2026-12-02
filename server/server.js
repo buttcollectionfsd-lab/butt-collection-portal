@@ -14,6 +14,7 @@ const { readDb, writeDb } = require('./db');
 const { generateFullTrackerWorkbook } = require('./services/excelService');
 const {
   generateOrderPdfBuffer,
+  generateSimpleOrderPdfBuffer,
   generateCartonLabelPdfBuffer,
   generateGatePassPdfBuffer,
   generateGatePassFormPdfBuffer,
@@ -21,6 +22,7 @@ const {
   generateInvoicePdfBuffer,
   generateBankDetailsPdfBuffer
 } = require('./services/pdfService');
+const { generateCombinedOrdersPdf, todayIso } = require('./services/combinedOrdersPdf');
 const {
   generateOrderDocx,
   generateGatePassDocx,
@@ -29,6 +31,7 @@ const {
 } = require('./services/docxService');
 const {
   generateBuyerPackingListPdf,
+  generateAqaPackingListPdf,
   generateBuyerInvoicePdf,
   generateBankInvoicePdf
 } = require('./services/buyerDocsPdf');
@@ -802,7 +805,55 @@ app.get('/api/export/excel', async (req, res) => {
   }
 });
 
-// 2. Export Order Sheet as PDF (.pdf)
+// 2. Export all orders, payment slips and saved documents as one PDF
+app.get('/api/export/pdf/all-orders', async (req, res) => {
+  try {
+    const upto = String(req.query.upto || todayIso()).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(upto)) {
+      return res.status(400).json({ error: 'Date YYYY-MM-DD format mein honi chahiye.' });
+    }
+
+    const enabled = value => {
+      if (value === undefined) return true;
+      return !['0', 'false', 'no', 'off'].includes(String(value).toLowerCase());
+    };
+
+    const [allOrders, payments, company] = await Promise.all([
+      getAllOrders({ includeStandalone: true }),
+      getAllPayments(),
+      getCompanyInfo()
+    ]);
+
+    const result = await generateCombinedOrdersPdf({
+      orders: allOrders.filter(order => !order.isStandalone),
+      standaloneDocs: allOrders.filter(order => order.isStandalone),
+      payments,
+      company,
+      upto,
+      options: {
+        orders: enabled(req.query.orders),
+        payments: enabled(req.query.payments),
+        gatePass: enabled(req.query.gatePass),
+        packingList: enabled(req.query.packingList),
+        invoice: enabled(req.query.invoice),
+        standalone: enabled(req.query.standalone)
+      }
+    });
+
+    console.log('Combined PDF generated:', result.stats);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${req.query.inline ? 'inline' : 'attachment'}; filename="Butt_Collection_All_Orders_Till_${upto}.pdf"`
+    );
+    res.send(result.buffer);
+  } catch (err) {
+    console.error('Error generating combined Orders PDF:', err);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to generate combined PDF' });
+  }
+});
+
+// 3. Export Order Sheet as PDF (.pdf)
 app.get('/api/export/pdf/order/:id', async (req, res) => {
   try {
     const orders = await getAllOrders();
@@ -810,12 +861,16 @@ app.get('/api/export/pdf/order/:id', async (req, res) => {
     const order = orders.find(o => o.id === req.params.id);
     if (!order) return res.status(404).json({ error: 'Order not found' });
 
-    const buffer = await generateOrderPdfBuffer(order, company);
+    const template = String(req.query.template || 'full').toLowerCase();
+    const isSimple = ['simple', 'no-size', 'no_header', 'no-header'].includes(template);
+    const buffer = isSimple
+      ? await generateSimpleOrderPdfBuffer(order, company)
+      : await generateOrderPdfBuffer(order, company);
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
-      `${req.query.inline ? 'inline' : 'attachment'}; filename="${order.orderNumber.replace(/\s+/g, '_')}_Order_Sheet.pdf"`
+      `${req.query.inline ? 'inline' : 'attachment'}; filename="${order.orderNumber.replace(/\s+/g, '_')}_${isSimple ? 'Simple_' : ''}Order_Sheet.pdf"`
     );
 
     res.send(buffer);
@@ -896,9 +951,15 @@ app.get('/api/export/pdf/packing-list/:id', async (req, res) => {
     const format = String(req.query.format || 'form').toLowerCase();
     const buffer = format === 'buyer'
       ? await generateBuyerPackingListPdf(order, company)
-      : await generatePackingListPdfBuffer(order, company);
+      : format === 'aqa'
+        ? await generateAqaPackingListPdf(order, company)
+        : await generatePackingListPdfBuffer(order, company);
     const listNo = formatPackingListNumber(order).replace(/\s+/g, '_');
-    const formatSuffix = format === 'buyer' ? '_Buyer_Format' : '';
+    const formatSuffix = format === 'buyer'
+      ? '_Buyer_Format'
+      : format === 'aqa'
+        ? '_AQA_Format'
+        : '';
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(

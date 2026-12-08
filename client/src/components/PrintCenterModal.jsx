@@ -57,7 +57,8 @@ const FORMATS = {
   gatePass: [],
   packingList: [
     { value: 'form', label: 'Our Format', hint: 'Butt Collection factory packing list' },
-    { value: 'buyer', label: 'Buyer Format', hint: 'AQA style packing / weight list (30 pcs carton mix)' }
+    { value: 'buyer', label: 'Buyer Format', hint: 'AQA style packing / weight list (30 pcs carton mix)' },
+    { value: 'aqa', label: 'AQA Export Format', hint: 'Excel-style carton table — colour/size ratio, weights, CBM' }
   ],
   invoice: [
     { value: 'form', label: 'Our Format', hint: 'Butt Collection commercial invoice' },

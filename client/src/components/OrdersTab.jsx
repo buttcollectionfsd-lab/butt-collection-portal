@@ -4,6 +4,7 @@ import {
   Search, 
   Filter, 
   FileText, 
+  FileMinus,
   Download, 
   Edit3, 
   Trash2, 
@@ -19,6 +20,12 @@ import {
   FilePlus
 } from 'lucide-react';
 import DocumentViewerModal from './DocumentViewerModal';
+
+const API_BASE = 'http://localhost:5000/api';
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 export default function OrdersTab({ 
   orders, 
@@ -93,14 +100,29 @@ export default function OrdersTab({
           ))}
         </div>
 
-        {/* Add Order Button */}
-        <button
-          onClick={openNewOrderModal}
-          className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs md:text-sm font-semibold transition shadow-sm whitespace-nowrap"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>Add New Order</span>
-        </button>
+        {/* Order actions */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => window.open(
+              `${API_BASE}/export/pdf/all-orders?upto=${todayIso()}&inline=1&_t=${Date.now()}`,
+              '_blank',
+              'noopener,noreferrer'
+            )}
+            className="flex items-center space-x-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-xs md:text-sm font-semibold transition shadow-sm whitespace-nowrap"
+            title="All orders, payment slips aur saved documents ek PDF mein"
+          >
+            <FileText className="w-4 h-4" />
+            <span>All Orders PDF</span>
+          </button>
+          <button
+            onClick={openNewOrderModal}
+            className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs md:text-sm font-semibold transition shadow-sm whitespace-nowrap"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Add New Order</span>
+          </button>
+        </div>
 
       </div>
 
@@ -269,14 +291,24 @@ export default function OrdersTab({
                             <Receipt className="w-4 h-4" />
                           </button>
 
-                          {/* Download PDF */}
+                          {/* Download full PDF */}
                           <a
-                            href={`http://localhost:5000/api/export/pdf/order/${order.id}`}
+                            href={`${API_BASE}/export/pdf/order/${order.id}`}
                             download
-                            title="Download PDF Work Order"
+                            title="Download Full Order Sheet PDF (Header + Size Breakdown)"
                             className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
                           >
                             <FileText className="w-4 h-4" />
+                          </a>
+
+                          {/* Download simple PDF: no header, no size breakdown */}
+                          <a
+                            href={`${API_BASE}/export/pdf/order/${order.id}?template=simple`}
+                            download
+                            title="Download Simple Order Sheet PDF (No Header / No Size Breakdown)"
+                            className="p-1.5 text-orange-600 hover:bg-orange-50 rounded"
+                          >
+                            <FileMinus className="w-4 h-4" />
                           </a>
 
                           {/* Download Word (.docx) */}

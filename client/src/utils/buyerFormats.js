@@ -212,6 +212,7 @@ export function buildPackingBlocks(order) {
         cartons: count,
         start: cursor,
         end: cursor + count - 1,
+        range: count === 1 ? String(cursor) : `${cursor}-${cursor + count - 1}`,
         perCartonTotal: rows.reduce((sum, row) => sum + row.pcsPerCarton, 0),
         qty: rows.reduce((sum, row) => sum + row.totalPcs, 0)
       });
@@ -222,6 +223,115 @@ export function buildPackingBlocks(order) {
   const totalCartons = blocks.reduce((sum, block) => sum + block.cartons, 0);
   const totalPieces = blocks.reduce((sum, block) => sum + block.qty, 0);
   return { blocks, totalCartons, totalPieces };
+}
+
+/**
+ * AQA Excel-style tables: one table per style (colour rows) with the
+ * declared per-carton ratio — no carton-run splitting.
+ */
+function ratioForCarton(sizes, keys, cartons, declared) {
+  const totals = keys.map(key => Number(sizes[key]) || 0);
+  const sum = totals.reduce((a, b) => a + b, 0);
+  const ratio = {};
+  if (!sum) {
+    keys.forEach(key => { ratio[key] = 0; });
+    return ratio;
+  }
+  if (!cartons) {
+    keys.forEach((key, i) => { ratio[key] = totals[i]; });
+    return ratio;
+  }
+  const target = declared > 0 ? declared : Math.max(1, Math.round(sum / cartons));
+  const exact = totals.map(value => (value * target) / sum);
+  const base = exact.map(value => Math.floor(value));
+  let remaining = target - base.reduce((a, b) => a + b, 0);
+  const order = exact
+    .map((value, i) => ({ i, fraction: value - base[i] }))
+    .sort((a, b) => b.fraction - a.fraction);
+  let cursor = 0;
+  while (remaining > 0 && order.length) {
+    base[order[cursor % order.length].i] += 1;
+    remaining -= 1;
+    cursor += 1;
+  }
+  keys.forEach((key, i) => { ratio[key] = base[i]; });
+  return ratio;
+}
+
+export function buildAqaTables(order) {
+  const items = Array.isArray(order?.items) ? order.items : [];
+  const groups = [];
+  const index = new Map();
+
+  items.forEach(item => {
+    const style = clean(item.style, 'STYLE');
+    const gsm = clean(item.gsm);
+    const key = `${style}||${gsm}`;
+    let group = index.get(key);
+    if (!group) {
+      group = { key, style, gsm, rows: [], cartons: 0, qty: 0 };
+      index.set(key, group);
+      groups.push(group);
+    }
+    const sizes = {};
+    Object.entries(item.sizeBreakdown || {}).forEach(([size, value]) => {
+      const qtyValue = Number(value) || 0;
+      if (qtyValue > 0) sizes[String(size).trim().toLowerCase()] = qtyValue;
+    });
+    const qty = Number(item.qty) || 0;
+    group.rows.push({
+      color: itemColor(item),
+      sizes,
+      qty,
+      cartons: Number(item.cartons) || 0,
+      declaredPerCarton: Number(item.setsPerCarton) || 0
+    });
+    group.cartons += Number(item.cartons) || 0;
+    group.qty += qty;
+  });
+
+  const tables = [];
+  let cursor = 1;
+
+  groups.forEach(group => {
+    const union = new Set();
+    group.rows.forEach(row => Object.keys(row.sizes).forEach(size => union.add(size)));
+    const sizeKeys = SIZE_KEYS.filter(size => union.has(size));
+    union.forEach(size => {
+      if (!sizeKeys.includes(size)) sizeKeys.push(size);
+    });
+
+    const cartons = group.cartons > 0
+      ? group.cartons
+      : Math.max(1, Math.ceil(group.qty / DEFAULT_PCS_PER_CARTON));
+
+    const rows = group.rows.map(row => {
+      const ratio = ratioForCarton(row.sizes, sizeKeys, row.cartons, row.declaredPerCarton);
+      const sumRatio = sizeKeys.reduce((sum, key) => sum + (ratio[key] || 0), 0);
+      const pcsPerCarton = row.declaredPerCarton > 0 ? row.declaredPerCarton : sumRatio;
+      return { color: row.color, sizes: ratio, pcsPerCarton, totalPcs: pcsPerCarton * cartons };
+    });
+
+    tables.push({
+      key: group.key,
+      style: group.style,
+      gsm: group.gsm,
+      gsmLabel: gsmSuffix(group.style, group.gsm),
+      sizeKeys,
+      rows,
+      cartons,
+      start: cursor,
+      end: cursor + cartons - 1,
+      range: cartons === 1 ? String(cursor) : `${cursor}-${cursor + cartons - 1}`,
+      perCartonTotal: rows.reduce((sum, row) => sum + row.pcsPerCarton, 0),
+      qty: group.qty
+    });
+    cursor += cartons;
+  });
+
+  const totalCartons = tables.reduce((sum, table) => sum + table.cartons, 0);
+  const totalPieces = tables.reduce((sum, table) => sum + table.qty, 0);
+  return { tables, totalCartons, totalPieces };
 }
 
 export function getInvoiceDetails(order, company) {

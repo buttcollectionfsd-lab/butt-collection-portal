@@ -8,12 +8,14 @@ const PDFDocument = require('pdfkit');
 const {
   clean,
   formatDocDate,
+  formatPackingDate,
   packingDateOf,
   money,
   poundsInWords,
   getSeller,
   gsmSuffix,
   buildPackingBlocks,
+  buildAqaTables,
   buildInvoiceRows,
   getInvoiceDetails,
   itemTotals
@@ -325,6 +327,340 @@ function generateBuyerPackingListPdf(order, company) {
         .text(note, margin, y + 53, { width: contentW - 20, align: 'left' });
     }
   }, 'Buyer Packing List');
+}
+
+/* ------------------------------------------------------------------ */
+/* 1b. AQA Excel-style packing list (carton table)                     */
+/* ------------------------------------------------------------------ */
+
+function generateAqaPackingListPdf(order, company) {
+  return bufferFromPdf(doc => {
+    const { seller } = sellerLines(company);
+    const details = getInvoiceDetails(order, company);
+    const { tables: blocks, totalCartons, totalPieces } = buildAqaTables(order);
+
+    const margin = 22;
+    const frame = 12;
+    const contentW = PAGE_W - margin * 2;
+
+    const items = Array.isArray(order?.items) ? order.items : [];
+    const uniqueStyles = [];
+    blocks.forEach(block => {
+      const code = styleCodeOf(block.style);
+      if (code && !uniqueStyles.includes(code)) uniqueStyles.push(code);
+    });
+    const styleList = uniqueStyles.length ? uniqueStyles.join(' / ') : clean(items[0]?.style, 'STYLE');
+    const description = clean(order?.invoiceProductDesc, styleList);
+    const composition = details.composition || clean(items[0]?.composition, '');
+
+    const poNumber = clean(order?.orderNumber, '-');
+    const dateText = formatPackingDate(order?.packingDate || order?.invoiceDate || new Date());
+    const netPerCarton = Number(order?.packingNetWeight) || 0;
+    const grossPerCarton = Number(order?.packingGrossWeight) || 0;
+    const dimL = Number(order?.packingCartonLength) || 0;
+    const dimW = Number(order?.packingCartonWidth) || 0;
+    const dimH = Number(order?.packingCartonHeight) || 0;
+    const cbmPerCarton = dimL && dimW && dimH ? (dimL * dimW * dimH) / 1000000 : 0;
+
+    const fmt = (value, digits = 2) => {
+      const n = Number(value) || 0;
+      if (!n) return '-';
+      return n.toLocaleString('en-US', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: digits
+      });
+    };
+
+    const drawFrame = () => {
+      doc.rect(frame, frame, PAGE_W - frame * 2, PAGE_H - frame * 2)
+        .lineWidth(0.9).strokeColor('#111827').stroke();
+    };
+
+    let y = 20;
+
+    /* ---- header (first page only) ---- */
+    const drawTop = () => {
+      y = 20;
+      doc.fillColor('#000000').font('Helvetica-Bold').fontSize(12)
+        .text('PACKING LIST', margin, y, { width: contentW, align: 'center' });
+      y += 20;
+
+      const rightW = 262;
+      const leftW = contentW - rightW - 14;
+      const metaX = margin + contentW - rightW;
+      const labelW = 80;
+
+      const exporterTop = y;
+      doc.fillColor('#111827').font('Helvetica-Bold').fontSize(7.2)
+        .text('Exporter', margin, y, { width: leftW });
+      let leftY = y + 10;
+      doc.font('Helvetica-Bold').fontSize(9)
+        .text(seller.name, margin, leftY, { width: leftW });
+      leftY += 12;
+      doc.font('Helvetica').fontSize(6.4)
+        .text(seller.address, margin, leftY, { width: leftW, lineGap: 1 });
+
+      const metaRows = [
+        ['Date:', dateText],
+        ['Invoice #:', clean(details.invoiceNo, '-')],
+        ['Contract #:', clean(details.contractNo, '-')],
+        ['PO #:', poNumber],
+        ['Term of Delivery:', clean(details.deliveryTerm, '-')],
+        ['Term of Payment:', clean(details.paymentTerms, '-')]
+      ];
+      let metaY = y;
+      doc.fontSize(6.6);
+      metaRows.forEach(([label, value]) => {
+        const valueW = rightW - labelW - 4;
+        const valueH = doc.font('Helvetica').fontSize(6.6).heightOfString(String(value), { width: valueW });
+        const rowH = Math.max(12, valueH + 4);
+        doc.fillColor('#111827').font('Helvetica-Bold').fontSize(6.8)
+          .text(label, metaX, metaY + 2, { width: labelW });
+        doc.font('Helvetica').fontSize(6.6)
+          .text(String(value), metaX + labelW, metaY + 2, { width: valueW });
+        metaY += rowH;
+      });
+
+      y = Math.max(leftY + doc.heightOfString(seller.address, { width: leftW, lineGap: 1 }), metaY) + 6;
+
+      /* importer + style box */
+      const importerTop = y;
+      doc.fillColor('#111827').font('Helvetica-Bold').fontSize(7.2)
+        .text('Importer', margin, y, { width: leftW });
+      let impY = y + 10;
+      doc.font('Helvetica-Bold').fontSize(8)
+        .text(clean(details.consignee, '-'), margin, impY, { width: leftW });
+      impY += 11;
+      doc.font('Helvetica').fontSize(6.4)
+        .text(clean(details.consigneeAddress, ''), margin, impY, { width: leftW, lineGap: 1 });
+
+      const styleRows = [
+        ['Style #', styleList],
+        ['Description', description],
+        ['Composition', composition || '-']
+      ];
+      let styleY = importerTop;
+      const styleLabelW = 58;
+      const styleW = rightW;
+      styleRows.forEach(([label, value]) => {
+        const valueW = styleW - styleLabelW - 6;
+        const valueH = doc.font('Helvetica').fontSize(6.4).heightOfString(String(value), { width: valueW });
+        const rowH = Math.max(12, valueH + 4);
+        cell(doc, { x: metaX, y: styleY, w: styleLabelW, h: rowH, text: label, font: 'Helvetica-Bold', size: 6.2, padding: 2, fill: '#EEF2F7' });
+        cell(doc, { x: metaX + styleLabelW, y: styleY, w: styleW - styleLabelW, h: rowH, text: String(value), font: 'Helvetica', size: 6.4, padding: 2 });
+        styleY += rowH;
+      });
+
+      y = Math.max(impY + doc.heightOfString(clean(details.consigneeAddress, ''), { width: leftW, lineGap: 1 }), styleY) + 6;
+
+      /* marks & goods strip */
+      const marksW = 138;
+      const stripH = 22;
+      cell(doc, { x: margin, y, w: marksW, h: stripH, text: '', font: 'Helvetica-Bold', size: 6 });
+      doc.fillColor('#111827').font('Helvetica-Bold').fontSize(6.2)
+        .text('Marks & nos', margin + 3, y + 3, { width: marksW - 6 });
+      doc.font('Helvetica').fontSize(6.4)
+        .text(clean(order?.packingMarks, '-'), margin + 3, y + 11, { width: marksW - 6 });
+      cell(doc, { x: margin + marksW, y, w: contentW - marksW, h: stripH, text: '', font: 'Helvetica-Bold', size: 6 });
+      doc.fillColor('#111827').font('Helvetica-Bold').fontSize(6.2)
+        .text('Description of goods:', margin + marksW + 3, y + 3, { width: contentW - marksW - 6 });
+      doc.font('Helvetica').fontSize(6.4)
+        .text(`${clean(details.productDesc, styleList)}${composition ? `  (${composition})` : ''}`, margin + marksW + 3, y + 11, {
+          width: contentW - marksW - 6, lineBreak: false, ellipsis: true
+        });
+      y += stripH;
+    };
+
+    /* ---- table columns ---- */
+    const unionKeys = new Set();
+    blocks.forEach(block => block.sizeKeys.forEach(key => unionKeys.add(key)));
+    if (!unionKeys.size) ['xs', 's', 'm', 'l', 'xl'].forEach(key => unionKeys.add(key));
+    const SIZE_ORDER = ['2/3', '3/4', '4/5', '5/6', '7/8', '9/10', '11/12', '13', 'xs', 's', 'm', 'l', 'xl', 'xxl', '2xl', '3xl'];
+    const sizeKeys = [];
+    SIZE_ORDER.forEach(key => { if (unionKeys.has(key)) sizeKeys.push(key); });
+    unionKeys.forEach(key => { if (!sizeKeys.includes(key)) sizeKeys.push(key); });
+
+    const sizeCount = sizeKeys.length;
+    const weights = [34, 32, 64, ...Array(sizeCount).fill(24), 46, 34, 44, 34, 46, 20, 20, 20, 38];
+    const weightSum = weights.reduce((sum, value) => sum + value, 0);
+    const widths = weights.map(value => (value * contentW) / weightSum);
+    const xs = [];
+    let cursorX = margin;
+    widths.forEach(width => {
+      xs.push(cursorX);
+      cursorX += width;
+    });
+    const ix = {
+      carton: 0,
+      cartons: 1,
+      color: 2,
+      size: 3,
+      qty: 3 + sizeCount,
+      net: 4 + sizeCount,
+      totalNet: 5 + sizeCount,
+      gross: 6 + sizeCount,
+      totalGross: 7 + sizeCount,
+      dimL: 8 + sizeCount,
+      dimW: 9 + sizeCount,
+      dimH: 10 + sizeCount,
+      cbm: 11 + sizeCount
+    };
+
+    const headerH = 23;
+    const drawTableHeader = () => {
+      const top = y;
+      const tall = headerH;
+      cell(doc, { x: xs[ix.carton], y: top, w: widths[ix.carton], h: tall, text: 'CARTON\n#', font: 'Helvetica-Bold', size: 5.8, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.cartons], y: top, w: widths[ix.cartons], h: tall, text: 'TOTAL\nCARTONS', font: 'Helvetica-Bold', size: 5.8, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.color], y: top, w: widths[ix.color], h: tall, text: 'COLOR/\nRATIO', font: 'Helvetica-Bold', size: 5.8, align: 'center', padding: 1, fill: '#EEF2F7' });
+      sizeKeys.forEach((key, i) => {
+        cell(doc, {
+          x: xs[ix.size + i], y: top, w: widths[ix.size + i], h: tall,
+          text: key.toUpperCase(), font: 'Helvetica-Bold', size: 6.2, align: 'center', padding: 1,
+          fill: '#1F1F1F', color: '#FFFFFF'
+        });
+      });
+      cell(doc, { x: xs[ix.qty], y: top, w: widths[ix.qty], h: tall, text: 'TOTAL\nQTY - SETS', font: 'Helvetica-Bold', size: 5.5, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.net], y: top, w: widths[ix.net], h: tall, text: 'NET WT\n- KGS', font: 'Helvetica-Bold', size: 5.5, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.totalNet], y: top, w: widths[ix.totalNet], h: tall, text: 'TOTAL NET\nWT - KGS', font: 'Helvetica-Bold', size: 5.5, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.gross], y: top, w: widths[ix.gross], h: tall, text: 'GROSS WT\n- KGS', font: 'Helvetica-Bold', size: 5.5, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.totalGross], y: top, w: widths[ix.totalGross], h: tall, text: 'TOTAL G.WT\n- KGS', font: 'Helvetica-Bold', size: 5.5, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, {
+        x: xs[ix.dimL], y: top, w: widths[ix.dimL] + widths[ix.dimW] + widths[ix.dimH], h: 13,
+        text: 'CARTON SIZE (CMS)', font: 'Helvetica-Bold', size: 5.6, align: 'center', padding: 1, fill: '#EEF2F7'
+      });
+      cell(doc, { x: xs[ix.dimL], y: top + 13, w: widths[ix.dimL], h: tall - 13, text: 'L', font: 'Helvetica-Bold', size: 5.6, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.dimW], y: top + 13, w: widths[ix.dimW], h: tall - 13, text: 'W', font: 'Helvetica-Bold', size: 5.6, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.dimH], y: top + 13, w: widths[ix.dimH], h: tall - 13, text: 'H', font: 'Helvetica-Bold', size: 5.6, align: 'center', padding: 1, fill: '#EEF2F7' });
+      cell(doc, { x: xs[ix.cbm], y: top, w: widths[ix.cbm], h: tall, text: 'VOLUME\n- CBM', font: 'Helvetica-Bold', size: 5.5, align: 'center', padding: 1, fill: '#EEF2F7' });
+      y = top + tall;
+    };
+
+    const rowH = 12.5;
+    const startPage = (continued) => {
+      doc.addPage();
+      drawFrame();
+      y = 20;
+      doc.fillColor('#000000').font('Helvetica-Bold').fontSize(11)
+        .text(continued ? `PACKING LIST — CONTINUED   (Invoice ${clean(details.invoiceNo, '-')})` : 'PACKING LIST', margin, y, { width: contentW, align: 'center' });
+      y += 18;
+      drawTableHeader();
+    };
+
+    drawFrame();
+    drawTop();
+    drawTableHeader();
+
+    let grandCbm = 0;
+
+    blocks.forEach(block => {
+      const bodyH = block.rows.length * rowH;
+      const needed = 11 + bodyH + rowH;
+      if (y + needed > 772) {
+        startPage(true);
+      }
+
+      /* style strip */
+      const stripText = `STYLE: ${clean(block.style).toUpperCase()}${block.gsm ? `  |  ${block.gsm} GSM` : ''}    |    ${block.qty.toLocaleString()} SETS    |    ${block.cartons} ${block.cartons === 1 ? 'CARTON' : 'CARTONS'}`;
+      cell(doc, {
+        x: margin, y, w: contentW, h: 11, text: stripText,
+        font: 'Helvetica-Bold', size: 6.2, padding: 2, fill: '#E8EDF5'
+      });
+      y += 11;
+
+      const blockTop = y;
+      const rowCount = block.rows.length;
+      const cardH = rowCount * rowH;
+
+      cell(doc, { x: xs[ix.carton], y: blockTop, w: widths[ix.carton], h: cardH, text: block.range, font: 'Helvetica', size: 7.2, align: 'center' });
+      cell(doc, { x: xs[ix.cartons], y: blockTop, w: widths[ix.cartons], h: cardH, text: String(block.cartons), font: 'Helvetica-Bold', size: 7.6, align: 'center' });
+
+      const sizeTotals = {};
+      sizeKeys.forEach(key => { sizeTotals[key] = 0; });
+
+      block.rows.forEach((row, i) => {
+        const rowY = blockTop + i * rowH;
+        cell(doc, { x: xs[ix.color], y: rowY, w: widths[ix.color], h: rowH, text: row.color, font: 'Helvetica-Bold', size: 5.6, align: 'center', padding: 1 });
+        sizeKeys.forEach((key, si) => {
+          const value = Number(row.sizes[key]) || 0;
+          sizeTotals[key] += value;
+          cell(doc, {
+            x: xs[ix.size + si], y: rowY, w: widths[ix.size + si], h: rowH,
+            text: value ? String(value) : '-', font: 'Helvetica', size: 6.6, align: 'center'
+          });
+        });
+        for (let col = ix.qty; col <= ix.cbm; col += 1) {
+          cell(doc, { x: xs[col], y: rowY, w: widths[col], h: rowH, text: '', font: 'Helvetica', size: 6.4 });
+        }
+      });
+
+      const totalY = blockTop + cardH;
+      cell(doc, { x: xs[ix.carton], y: totalY, w: widths[ix.carton], h: rowH, text: '', font: 'Helvetica-Bold', size: 6.4, fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.cartons], y: totalY, w: widths[ix.cartons], h: rowH, text: '', font: 'Helvetica-Bold', size: 6.4, fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.color], y: totalY, w: widths[ix.color], h: rowH, text: 'TOTAL', font: 'Helvetica-Bold', size: 6.4, align: 'center', fill: '#F7F9FC' });
+      sizeKeys.forEach((key, si) => {
+        cell(doc, {
+          x: xs[ix.size + si], y: totalY, w: widths[ix.size + si], h: rowH,
+          text: sizeTotals[key] ? String(sizeTotals[key]) : '-', font: 'Helvetica-Bold', size: 6.6, align: 'center', fill: '#F7F9FC'
+        });
+      });
+
+      const cartons = block.cartons || 1;
+      const blockNet = netPerCarton * cartons;
+      const blockGross = grossPerCarton * cartons;
+      const blockCbm = cbmPerCarton * cartons;
+      grandCbm += blockCbm;
+
+      cell(doc, { x: xs[ix.qty], y: totalY, w: widths[ix.qty], h: rowH, text: fmt(block.perCartonTotal, 0), font: 'Helvetica-Bold', size: 6.6, align: 'center', fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.net], y: totalY, w: widths[ix.net], h: rowH, text: fmt(netPerCarton), font: 'Helvetica', size: 6.4, align: 'center', fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.totalNet], y: totalY, w: widths[ix.totalNet], h: rowH, text: fmt(blockNet), font: 'Helvetica-Bold', size: 6.4, align: 'center', fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.gross], y: totalY, w: widths[ix.gross], h: rowH, text: fmt(grossPerCarton), font: 'Helvetica', size: 6.4, align: 'center', fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.totalGross], y: totalY, w: widths[ix.totalGross], h: rowH, text: fmt(blockGross), font: 'Helvetica-Bold', size: 6.4, align: 'center', fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.dimL], y: totalY, w: widths[ix.dimL], h: rowH, text: dimL ? String(dimL) : '-', font: 'Helvetica', size: 6.4, align: 'center', fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.dimW], y: totalY, w: widths[ix.dimW], h: rowH, text: dimW ? String(dimW) : '-', font: 'Helvetica', size: 6.4, align: 'center', fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.dimH], y: totalY, w: widths[ix.dimH], h: rowH, text: dimH ? String(dimH) : '-', font: 'Helvetica', size: 6.4, align: 'center', fill: '#F7F9FC' });
+      cell(doc, { x: xs[ix.cbm], y: totalY, w: widths[ix.cbm], h: rowH, text: blockCbm ? fmt(blockCbm, 4) : '-', font: 'Helvetica', size: 6.4, align: 'center', fill: '#F7F9FC' });
+
+      y = totalY + rowH;
+    });
+
+    /* grand total row */
+    if (y + 15 > 772) startPage(true);
+
+    const grandY = y;
+    const grandH = 14;
+    cell(doc, { x: xs[ix.carton], y: grandY, w: widths[ix.carton], h: grandH, text: 'TOTAL:', font: 'Helvetica-Bold', size: 7, align: 'center', fill: '#DCE6F1' });
+    cell(doc, { x: xs[ix.cartons], y: grandY, w: widths[ix.cartons], h: grandH, text: String(totalCartons), font: 'Helvetica-Bold', size: 7.4, align: 'center', fill: '#DCE6F1' });
+    cell(doc, { x: xs[ix.color], y: grandY, w: widths[ix.color], h: grandH, text: '', font: 'Helvetica-Bold', size: 6.4, fill: '#DCE6F1' });
+    sizeKeys.forEach((key, si) => {
+      cell(doc, { x: xs[ix.size + si], y: grandY, w: widths[ix.size + si], h: grandH, text: '', font: 'Helvetica-Bold', size: 6.4, fill: '#DCE6F1' });
+    });
+    cell(doc, { x: xs[ix.qty], y: grandY, w: widths[ix.qty], h: grandH, text: totalPieces.toLocaleString(), font: 'Helvetica-Bold', size: 7.4, align: 'center', fill: '#DCE6F1' });
+    cell(doc, { x: xs[ix.net], y: grandY, w: widths[ix.net], h: grandH, text: '', font: 'Helvetica-Bold', size: 6.4, fill: '#DCE6F1' });
+    cell(doc, { x: xs[ix.totalNet], y: grandY, w: widths[ix.totalNet], h: grandH, text: fmt(netPerCarton * totalCartons), font: 'Helvetica-Bold', size: 7.2, align: 'center', fill: '#DCE6F1' });
+    cell(doc, { x: xs[ix.gross], y: grandY, w: widths[ix.gross], h: grandH, text: '', font: 'Helvetica-Bold', size: 6.4, fill: '#DCE6F1' });
+    cell(doc, { x: xs[ix.totalGross], y: grandY, w: widths[ix.totalGross], h: grandH, text: fmt(grossPerCarton * totalCartons), font: 'Helvetica-Bold', size: 7.2, align: 'center', fill: '#DCE6F1' });
+    cell(doc, { x: xs[ix.dimL], y: grandY, w: widths[ix.dimL] + widths[ix.dimW] + widths[ix.dimH], h: grandH, text: dimL && dimW && dimH ? `${dimL} / ${dimW} / ${dimH}` : '', font: 'Helvetica-Bold', size: 6.4, align: 'center', fill: '#DCE6F1' });
+    cell(doc, { x: xs[ix.cbm], y: grandY, w: widths[ix.cbm], h: grandH, text: grandCbm ? fmt(grandCbm, 4) : '-', font: 'Helvetica-Bold', size: 7.2, align: 'center', fill: '#DCE6F1' });
+
+    y = grandY + grandH + 16;
+
+    /* signature */
+    const signW = 190;
+    const signX = margin + contentW - signW;
+    if (y + 46 > 800) {
+      doc.addPage();
+      drawFrame();
+      y = 40;
+    }
+    doc.fillColor('#111827').font('Helvetica-Bold').fontSize(8)
+      .text(`FOR ${seller.name}`, signX, y, { width: signW, align: 'center' });
+    y += 32;
+    hline(doc, signX + 10, y, signX + signW - 10, 0.8);
+    y += 4;
+    doc.font('Helvetica-Bold').fontSize(7.4)
+      .text('EXPORT MANAGER', signX, y, { width: signW, align: 'center' });
+  }, 'AQA Packing List');
 }
 
 /* ------------------------------------------------------------------ */
@@ -728,6 +1064,7 @@ function generateBankInvoicePdf(order, company) {
 
 module.exports = {
   generateBuyerPackingListPdf,
+  generateAqaPackingListPdf,
   generateBuyerInvoicePdf,
   generateBankInvoicePdf
 };
